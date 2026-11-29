@@ -27,6 +27,9 @@ Repository = "https://github.com/AnswerDotAI/loopmini"
 Issues = "https://github.com/AnswerDotAI/loopmini/issues"
 
 Documentation = "https://AnswerDotAI.github.io/loopmini/"
+
+[project.entry-points.nbdev]
+loopmini = "loopmini._modidx:d"
 [tool.maturin]
 manifest-path = "py/Cargo.toml"
 python-source = "python"

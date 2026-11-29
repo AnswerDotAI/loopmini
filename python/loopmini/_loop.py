@@ -2,8 +2,8 @@
 import errno, functools, os, signal, socket, subprocess, sys, threading, time, weakref
 from asyncio import base_events, events, selector_events, sslproto, unix_events
 from ._core import Reactor
-from .transports import SockTransport, DatagramTransport
-from .subproc import SubprocessTransport
+from ._transports import SockTransport, DatagramTransport
+from ._subproc import SubprocessTransport
 
 __all__ = ["Loop", "new_event_loop"]
 
@@ -37,6 +37,7 @@ _TimerHandle.__name__ = _TimerHandle.__qualname__ = 'TimerHandle'
 _TimedTimerHandle.__name__ = _TimedTimerHandle.__qualname__ = 'TimerHandle'
 
 class Loop(base_events.BaseEventLoop):
+    "Drop-in `asyncio.BaseEventLoop` backed by a Rust level-triggered reactor (`polling` over kqueue/epoll)."
     def __init__(self,
         reactor=None, # A `_core.Reactor`-shaped object; an embedding host passes one on its own runtime
     ):
@@ -246,6 +247,8 @@ if not hasattr(base_events.BaseEventLoop, '_run_forever_setup'):  # the helpers 
         sys.set_asyncgen_hooks(*self._old_agen_hooks)
     Loop._run_forever_setup, Loop._run_forever_cleanup = _run_forever_setup, _run_forever_cleanup
 
-def new_event_loop(reactor=None):
-    "An event loop on a Rust reactor, for `asyncio.run(..., loop_factory=new_event_loop)`."
+def new_event_loop(
+    reactor=None, # Optional `_core.Reactor` shared with an embedding Rust host
+) -> Loop:
+    "Create an `asyncio` event loop backed by a Rust reactor, for `asyncio.run(..., loop_factory=new_event_loop)`."
     return Loop(reactor)
