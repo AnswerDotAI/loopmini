@@ -8,8 +8,7 @@ def run(coro):
 def test_cancelled_timer_released():
     """A cancelled timer must leave the reactor's timer map at once.
 
-    Kernels call wait_for(..., timeout=3600) in a loop; retaining each cancelled
-    handle until its original deadline grows memory for an hour per handle.
+    Kernels call wait_for(..., timeout=3600) in a loop; retaining each cancelled handle until its original deadline grows memory for an hour per handle.
     """
     loop = loopmini.new_event_loop()
     handles = [loop.call_later(3600, lambda: None) for _ in range(500)]
@@ -160,10 +159,7 @@ def test_keyboard_interrupt_recovery():
 def test_ki_at_run_entry_no_orphan():
     """A KI surfacing at Handle._run entry must requeue, not drop, the handle.
 
-    The dropped case orphans a task whose wakeup the handle carried: its waiter is
-    already done, so cancel() cannot reach it and cleanup hangs forever. Ten rounds
-    of injection against a fast sleep loop reproduced the drop within two rounds
-    before the traceback-depth requeue rule; see kernmini meta/ROUGH.md rung 6.
+    The dropped case orphans a task whose wakeup the handle carried: its waiter is already done, so cancel() cannot reach it and cleanup hangs forever. Ten rounds of injection against a fast sleep loop reproduced the drop within two rounds before the traceback-depth requeue rule; see kernmini meta/ROUGH.md rung 6.
     """
     for i in range(10):
         loop = loopmini.new_event_loop()
@@ -240,12 +236,7 @@ def test_subprocess():
 def test_interrupt_torture_under_load():
     """Kernel-style synchronous interrupts under load.
 
-    KeyboardInterrupt is injected ONLY while a marked 'user cell' callback runs busy
-    Python, mirroring kernmini's sync_execution_context contract. Unscoped injection can
-    kill arbitrary machinery callbacks (connection_lost, waiter completions) and strand
-    their waiters, on the standard loop just as here; scoping is the kernel's answer.
-    The loop must survive every injection, keep all stream tasks progressing, keep
-    accepting cross-thread callbacks, and shut down cleanly afterwards.
+    KeyboardInterrupt is injected ONLY while a marked 'user cell' callback runs busy Python, mirroring kernmini's sync_execution_context contract. Unscoped injection can kill arbitrary machinery callbacks (connection_lost, waiter completions) and strand their waiters, on the standard loop just as here; scoping is the kernel's answer. The loop must survive every injection, keep all stream tasks progressing, keep accepting cross-thread callbacks, and shut down cleanly afterwards.
     """
     duration = float(os.environ.get('LOOPMINI_TORTURE_SECONDS', '0.5'))
     loop = loopmini.new_event_loop()

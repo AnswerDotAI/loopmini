@@ -1,9 +1,6 @@
-"""Soak gate: a kernel-shaped workload (fasthtml app + websocket bot + housekeeping
-tick) on one loopmini loop under sustained load, watching stability, not speed.
+"""Soak gate: a kernel-shaped workload (fasthtml app + websocket bot + housekeeping tick) on one loopmini loop under sustained load, watching stability, not speed.
 
-Deselected by default; run with `pytest -m soak -s`. LOOPMINI_SOAK_SECONDS (default 30)
-sets the duration. The verdict asserts zero errors, bounded fd growth, every mid-load
-"cell" ran, and live servers at the end.
+Deselected by default; run with `pytest -m soak -s`. LOOPMINI_SOAK_SECONDS (default 30) sets the duration. The verdict asserts zero errors, bounded fd growth, every mid-load "cell" ran, and live servers at the end.
 """
 import asyncio, os, socket, statistics, threading, time
 import pytest

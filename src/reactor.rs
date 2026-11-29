@@ -1,5 +1,4 @@
-//! PyO3-free reactor core: ready queue, timer map, fd interest map, and poll
-//! phases, generic over the handle type so Rust and Python drivers share it.
+//! PyO3-free reactor core: ready queue, timer map, fd interest map, and poll phases, generic over the handle type so Rust and Python drivers share it.
 use polling::{Event, Events, Poller};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io;
@@ -44,8 +43,7 @@ impl<H: Clone> Reactor<H> {
     /// Safe from any thread: queues the handle and wakes a blocked `poll`.
     pub fn schedule_ts(&self, h: H) -> io::Result<()> { self.tsq.lock().unwrap().push_back(h); self.poller.notify() }
 
-    /// `when` is in seconds on this reactor's `time()` clock. Returns the timer's
-    /// key, which `cancel_timer` accepts until the timer fires.
+    /// `when` is in seconds on this reactor's `time()` clock. Returns the timer's key, which `cancel_timer` accepts until the timer fires.
     pub fn schedule_at(&self, when: f64, h: H) -> (u64, u64) {
         let mut inner = self.inner.lock().unwrap();
         inner.seq += 1;
@@ -101,8 +99,7 @@ impl<H: Clone> Reactor<H> {
 
     fn drain_tsq(&self, ready: &mut VecDeque<H>) { let mut q = self.tsq.lock().unwrap(); while let Some(h) = q.pop_front() { ready.push_back(h) } }
 
-    /// One turn's first phase: consume a pending stop, promote due timers and
-    /// cross-thread handles, and say how long the driver may block in `poll`.
+    /// One turn's first phase: consume a pending stop, promote due timers and cross-thread handles, and say how long the driver may block in `poll`.
     pub fn next_timeout(&self) -> ControlFlow<(), Option<Duration>> {
         let mut inner = self.inner.lock().unwrap();
         if inner.stop { inner.stop = false; return ControlFlow::Break(()); }
@@ -128,8 +125,7 @@ impl<H: Clone> Reactor<H> {
         Ok(events)
     }
 
-    /// Queue handles for fired fd events (re-arming the oneshot sources) and
-    /// any cross-thread handles that arrived during `poll`.
+    /// Queue handles for fired fd events (re-arming the oneshot sources) and any cross-thread handles that arrived during `poll`.
     pub fn process(&self, events: &Events) {
         let mut inner = self.inner.lock().unwrap();
         let Inner { ready, fds, .. } = &mut *inner;

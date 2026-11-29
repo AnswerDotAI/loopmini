@@ -1,8 +1,6 @@
 """Conformance oracles: external suites run against loopmini.
 
-Deselected by default; run with `pytest -m oracle` (add -k to pick one suite).
-Each suite must pass everything the standard loop passes; a deliberate gap
-must be excluded here with a comment, never left as an expected failure.
+Deselected by default; run with `pytest -m oracle` (add -k to pick one suite). Each suite must pass everything the standard loop passes; a deliberate gap must be excluded here with a comment, never left as an expected failure.
 """
 import asyncio, importlib.util, os, subprocess, sys
 import pytest, oracle_util

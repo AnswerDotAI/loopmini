@@ -1,7 +1,6 @@
 """Performance snapshots: loopmini vs the standard loop on loop-bound operations.
 
-Deselected by default; run with `pytest -m bench -s`. Informational, no assertions
-on timings: the numbers are for watching drift, not gating.
+Deselected by default; run with `pytest -m bench -s`. Informational, no assertions on timings: the numbers are for watching drift, not gating.
 """
 import asyncio, statistics, time
 import pytest, loopmini

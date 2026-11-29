@@ -1,6 +1,4 @@
-//! The Python-facing reactor: scheduling and readiness methods plus the canonical
-//! dispatch loop. The dispatch loop carries the injected-exception requeue rule,
-//! which must exist exactly once.
+//! The Python-facing reactor: scheduling and readiness methods plus the canonical dispatch loop. The dispatch loop carries the injected-exception requeue rule, which must exist exactly once.
 use loopmini::reactor::Reactor as ReactorCore;
 use polling::Events;
 use pyo3::intern;
