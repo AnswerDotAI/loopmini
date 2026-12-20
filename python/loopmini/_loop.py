@@ -3,7 +3,7 @@ import errno, functools, os, signal, socket, subprocess, sys, threading, time, w
 from asyncio import base_events, events, selector_events, sslproto, unix_events
 from ._core import Reactor
 from ._transports import SockTransport, DatagramTransport
-from ._subproc import SubprocessTransport
+from ._subproc import SubprocessTransport, spawn
 
 __all__ = ["Loop", "new_event_loop"]
 
@@ -204,7 +204,7 @@ class Loop(base_events.BaseEventLoop):
 
     async def _make_subprocess_transport(self, protocol, args, shell, stdin, stdout, stderr, bufsize, extra=None, **kwargs):
         popen = functools.partial(subprocess.Popen, args, shell=shell, stdin=stdin, stdout=stdout, stderr=stderr, bufsize=bufsize, **kwargs)
-        proc = await self.run_in_executor(None, popen)
+        proc = await spawn(self, popen)
         waiter = self.create_future()
         transport = SubprocessTransport(self, protocol, args, shell, stdin, stdout, stderr, bufsize, proc, waiter, extra, **kwargs)
         try: await waiter

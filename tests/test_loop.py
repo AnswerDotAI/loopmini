@@ -231,6 +231,18 @@ def test_subprocess():
         shell = await asyncio.create_subprocess_shell('echo shell-ok', stdout=asyncio.subprocess.PIPE)
         out,_ = await shell.communicate()
         assert out == b'shell-ok\n'
+
+        # Let Popen launch the child but hold the loop until we can cancel before the handoff.
+        reader, writer = socket.socketpair()
+        with reader, writer, reader.makefile('rb') as stream:
+            reader.settimeout(5)
+            code = r'import os, sys; print(os.getpid(), flush=True); sys.stdin.read()'
+            task = asyncio.create_task(asyncio.create_subprocess_exec(sys.executable, '-c', code, stdin=writer, stdout=writer))
+            await asyncio.sleep(0)
+            pid = int(stream.readline())
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError): await task
+            with pytest.raises(ChildProcessError): os.waitpid(pid, os.WNOHANG)
     run(main())
 
 def test_interrupt_torture_under_load():

@@ -21,9 +21,7 @@ fn borrowed(fd: usize) -> BorrowedFd<'static> { unsafe { BorrowedFd::borrow_raw(
 struct Inner<H> {
     ready: VecDeque<H>,
     timers: BTreeMap<(u64, u64), H>, // keyed on (deadline µs, submission seq): first entry is next due
-    fds: HashMap<usize, FdEntry<H>>,
-    seq: u64,
-    stop: bool,
+    fds: HashMap<usize, FdEntry<H>>, seq: u64, stop: bool,
 }
 
 pub struct Reactor<H> { inner: Mutex<Inner<H>>, tsq: Mutex<VecDeque<H>>, poller: Poller, start: Instant }
