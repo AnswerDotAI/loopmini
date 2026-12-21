@@ -94,8 +94,6 @@ sys.modules["uvloop"] = uvloop
             bb.functions[func].can_block_in("loopmini/_loop.py", "_stop_serving")
         '''
     conftest.write_text(src.replace(anchor, patch + anchor))
-    cfg = root/'setup.cfg'
-    cfg.write_text('\n'.join(l for l in cfg.read_text().splitlines() if 'CoverageWarning' not in l) + '\n')
 
 def aiohttp_test_dir():
     "The sdist of the installed aiohttp version, with uvloop stubbed to loopmini so `--aiohttp-loop=uvloop` selects it."

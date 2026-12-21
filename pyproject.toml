@@ -16,9 +16,9 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-test = ["fastws-cli>=0.0.42", "pytest", "pytest-timeout"]
+test = ["fastws-cli>=0.0.42", "pytest", "pytest-timeout", "pytest-xdist"]
 dev = ["fastship>=0.0.11", "maturin>=1.0,<2.0", "loopmini[test]",
-    "pytest-xdist", "trustme", "blockbuster",  # oracle tier
+    "trustme", "blockbuster", "pytest-mock>=3.14", "pytest-cov",  # oracle tier
     "psutil", "httpx", "uvicorn", "websockets", "python-fasthtml"]  # soak tier
 
 [project.urls]
@@ -36,7 +36,7 @@ python-source = "python"
 module-name = "loopmini._core"
 
 [tool.uv]
-cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "py/Cargo.toml" }]
+cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "py/Cargo.toml" }, { file = "python/loopmini/*.py" }]
 
 [tool.fastship]
 branch = "main"
@@ -44,7 +44,7 @@ branch = "main"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 timeout = 60
-addopts = "-p timeout -m 'not oracle and not bench and not soak'"
+addopts = "-p timeout -p xdist -m 'not oracle and not bench and not soak'"
 markers = [
     "oracle: external conformance suites (run with `pytest -m oracle`)",
     "bench: performance snapshots (run with `pytest -m bench -s`)",

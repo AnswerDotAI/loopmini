@@ -1,8 +1,7 @@
 "An asyncio event loop whose reactor (fd readiness, timers, cross-thread wakeup) runs in Rust."
-import errno, functools, os, signal, socket, subprocess, sys, threading, time, weakref
-from asyncio import base_events, events, selector_events, sslproto, unix_events
+import errno, functools, os, selectors, signal, socket, subprocess, sys, threading, time, weakref
+from asyncio import base_events, events, selector_events, unix_events
 from ._core import Reactor
-from ._transports import SockTransport, DatagramTransport
 from ._subproc import SubprocessTransport, spawn
 
 __all__ = ["Loop", "new_event_loop"]
@@ -36,6 +35,16 @@ _TimedHandle.__name__ = _TimedHandle.__qualname__ = 'Handle'
 _TimerHandle.__name__ = _TimerHandle.__qualname__ = 'TimerHandle'
 _TimedTimerHandle.__name__ = _TimedTimerHandle.__qualname__ = 'TimerHandle'
 
+class _Registrations:
+    "The selector transport repr queries get_key() to show pending I/O."
+    def __init__(self): self.readers,self.writers = {},{}
+
+    def get_key(self, fd):
+        events = selectors.EVENT_READ if fd in self.readers else 0
+        if fd in self.writers: events |= selectors.EVENT_WRITE
+        if not events: raise KeyError(fd)
+        return selectors.SelectorKey(fd, fd, events, None)
+
 class Loop(base_events.BaseEventLoop):
     "Drop-in `asyncio.BaseEventLoop` backed by a Rust level-triggered reactor (`polling` over kqueue/epoll)."
     def __init__(self,
@@ -49,7 +58,7 @@ class Loop(base_events.BaseEventLoop):
         self._signal_handlers = {}
         self._unix_server_sockets = {}
         self._transports = weakref.WeakValueDictionary()
-        self._readers,self._writers = {},{}
+        self._selector = _Registrations()
 
     def time(self): return self._r.time() + self._time_offset
 
@@ -161,10 +170,10 @@ class Loop(base_events.BaseEventLoop):
         if fd < 0: return False
         return remove(fd)
 
-    def add_reader(self, fd, callback, *args): return self._add_io(fd, callback, args, self._readers, self._r.add_reader)
-    def remove_reader(self, fd): return self._remove_io(fd, self._readers, self._r.remove_reader)
-    def add_writer(self, fd, callback, *args): return self._add_io(fd, callback, args, self._writers, self._r.add_writer)
-    def remove_writer(self, fd): return self._remove_io(fd, self._writers, self._r.remove_writer)
+    def add_reader(self, fd, callback, *args): return self._add_io(fd, callback, args, self._selector.readers, self._r.add_reader)
+    def remove_reader(self, fd): return self._remove_io(fd, self._selector.readers, self._r.remove_reader)
+    def add_writer(self, fd, callback, *args): return self._add_io(fd, callback, args, self._selector.writers, self._r.add_writer)
+    def remove_writer(self, fd): return self._remove_io(fd, self._selector.writers, self._r.remove_writer)
     def _add_reader(self, fd, callback, *args): return self.add_reader(fd, callback, *args)
     def _remove_reader(self, fd): return self.remove_reader(fd)
     def _add_writer(self, fd, callback, *args): return self.add_writer(fd, callback, *args)
@@ -180,24 +189,9 @@ class Loop(base_events.BaseEventLoop):
     sock_accept,_sock_accept = _SelLoop.sock_accept,_SelLoop._sock_accept
     sock_connect,_sock_connect,_sock_connect_cb = _SelLoop.sock_connect,_SelLoop._sock_connect,_SelLoop._sock_connect_cb
 
-    def _make_socket_transport(self, sock, protocol, waiter=None, *, extra=None, server=None, context=None):
-        # The accept path (gh: _accept_connection2) swallows transport-creation errors
-        # outside debug mode; report before re-raising so server-side bugs are never silent
-        try: return SockTransport(self, sock, protocol, waiter, extra, server, context)
-        except (SystemExit, KeyboardInterrupt): raise
-        except BaseException as e:
-            if server is not None: self.call_exception_handler(dict(message='loopmini: error creating server-side transport', exception=e, socket=sock))
-            raise
-
-    def _make_ssl_transport(self, sock, protocol, sslcontext, waiter=None, *, server_side=False, server_hostname=None, extra=None, server=None,
-        ssl_handshake_timeout=None, ssl_shutdown_timeout=None, call_connection_made=True, context=None):
-        ssl_protocol = sslproto.SSLProtocol(self, protocol, sslcontext, waiter, server_side, server_hostname,
-            call_connection_made=call_connection_made, ssl_handshake_timeout=ssl_handshake_timeout, ssl_shutdown_timeout=ssl_shutdown_timeout)
-        SockTransport(self, sock, ssl_protocol, extra=extra, server=server, context=context)
-        return ssl_protocol._app_transport
-
-    def _make_datagram_transport(self, sock, protocol, address=None, waiter=None, extra=None):
-        return DatagramTransport(self, sock, protocol, address, waiter, extra)
+    _make_socket_transport = _SelLoop._make_socket_transport
+    _make_ssl_transport = _SelLoop._make_ssl_transport
+    _make_datagram_transport = _SelLoop._make_datagram_transport
 
     _make_read_pipe_transport = _UnixLoop._make_read_pipe_transport
     _make_write_pipe_transport = _UnixLoop._make_write_pipe_transport
