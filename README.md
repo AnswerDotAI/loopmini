@@ -20,7 +20,7 @@ pip install loopmini
 
 ## Design
 
-The Python side subclasses `asyncio.BaseEventLoop` and reuses its task, future, executor, error-handling, networking, server, sendfile, and subprocess machinery. Reactor-neutral socket, Unix, pipe, and accept implementations come directly from CPython's selector loop. Loopmini supplies the scheduling and fd-readiness hooks plus socket and datagram transports, so version-sensitive asyncio behavior remains CPython's own.
+The Python side subclasses `asyncio.BaseEventLoop` and reuses its tasks, futures, executors, error handling, servers, buffered sendfile and subprocess machinery. CPython's selector loop supplies socket operations, connection handling, and TCP, TLS, UDP and Unix pipe transports. As in asyncio, `transport.get_extra_info('socket')` returns a `TransportSocket` wrapper, not the raw socket.
 
 The Rust side owns fd readiness, timers, and cross-thread wakeup through a small level-triggered reactor core (`polling`, using kqueue/epoll). The Python driver blocks directly in the reactor with the GIL released. The same PyO3-free core is available to Rust consumers; embedding runtimes can run futures on their own workers and wake the Python loop through its thread-safe scheduling path.
 
