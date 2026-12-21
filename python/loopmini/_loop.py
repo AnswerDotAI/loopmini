@@ -143,9 +143,9 @@ class Loop(base_events.BaseEventLoop):
         self._r.close()
         super().close()
 
-    def _add_io(self, fd, callback, args, handles, add, context=None):
+    def _add_io(self, fd, callback, args, handles, add):
         fd = _fileno(fd)
-        h = events.Handle(callback, args, self, context)
+        h = events.Handle(callback, args, self)
         old = handles.get(fd)
         if old is not None: old.cancel()
         handles[fd] = h
@@ -198,15 +198,15 @@ class Loop(base_events.BaseEventLoop):
 
     def _make_datagram_transport(self, sock, protocol, address=None, waiter=None, extra=None):
         return DatagramTransport(self, sock, protocol, address, waiter, extra)
-    def _make_read_pipe_transport(self, pipe, protocol, waiter=None, extra=None): return unix_events._UnixReadPipeTransport(self, pipe, protocol, waiter, extra)
-    def _make_write_pipe_transport(self, pipe, protocol, waiter=None, extra=None):
-        return unix_events._UnixWritePipeTransport(self, pipe, protocol, waiter, extra)
+
+    _make_read_pipe_transport = _UnixLoop._make_read_pipe_transport
+    _make_write_pipe_transport = _UnixLoop._make_write_pipe_transport
 
     async def _make_subprocess_transport(self, protocol, args, shell, stdin, stdout, stderr, bufsize, extra=None, **kwargs):
-        popen = functools.partial(subprocess.Popen, args, shell=shell, stdin=stdin, stdout=stdout, stderr=stderr, bufsize=bufsize, **kwargs)
-        proc = await spawn(self, popen)
+        opts = dict(shell=shell, stdin=stdin, stdout=stdout, stderr=stderr, bufsize=bufsize, **kwargs)
+        proc = await spawn(self, functools.partial(subprocess.Popen, args, **opts))
         waiter = self.create_future()
-        transport = SubprocessTransport(self, protocol, args, shell, stdin, stdout, stderr, bufsize, proc, waiter, extra, **kwargs)
+        transport = SubprocessTransport(self, protocol, args, proc=proc, waiter=waiter, extra=extra, **opts)
         try: await waiter
         except BaseException:
             transport.close()

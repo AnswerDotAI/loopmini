@@ -76,6 +76,28 @@ def test_socket_io():
         srv.close()
     run(main())
 
+def test_close_in_connection_made():
+    class Closing(asyncio.DatagramProtocol):
+        def connection_made(self, transport):
+            self.fd = transport.get_extra_info('socket').fileno()
+            transport.close()
+    async def main():
+        loop = asyncio.get_running_loop()
+        _, proto = await loop.create_datagram_endpoint(Closing, local_addr=('127.0.0.1', 0))
+        assert not loop.remove_reader(proto.fd)
+    run(main())
+
+def test_pause_in_connection_made():
+    class Paused(asyncio.Protocol):
+        def connection_made(self, transport): transport.pause_reading()
+    async def main():
+        client, peer = socket.socketpair()
+        with peer:
+            transport,_ = await asyncio.get_running_loop().create_connection(Paused, sock=client)
+            try: assert not transport.is_reading()
+            finally: transport.close()
+    run(main())
+
 def test_streams():
     async def main():
         async def handler(reader, writer):
@@ -133,28 +155,29 @@ def test_task_survives_between_runs():
     assert loop.run_until_complete(t) == 'done'
     loop.close()
 
-def test_keyboard_interrupt_recovery():
-    loop = loopmini.new_event_loop()
-    result = {}
-    def target():
-        async def spin():
-            while True: await asyncio.sleep(0.001)
-        try: loop.run_until_complete(spin())
-        except BaseException as e: result['exc'] = e
-    th = threading.Thread(target=target)
-    th.start()
-    time.sleep(0.2)
+def _interrupt(th):
     assert ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(th.ident), ctypes.py_object(KeyboardInterrupt)) == 1
+
+def _interrupted_runner(delay):
+    runner = asyncio.Runner(loop_factory=loopmini.new_event_loop)
+    ready, interrupted = threading.Event(), threading.Event()
+    async def spin():
+        ready.set()
+        while True: await asyncio.sleep(0.001)
+    def target():
+        try: runner.run(spin())
+        except KeyboardInterrupt: interrupted.set()
+    th = threading.Thread(target=target, daemon=True)
+    th.start()
+    assert ready.wait(5)
+    time.sleep(delay)
+    _interrupt(th)
     th.join(5)
-    assert not th.is_alive()
-    assert isinstance(result['exc'], KeyboardInterrupt)
-    assert loop.run_until_complete(asyncio.sleep(0.01, 'ok')) == 'ok'
-    async def cleanup():
-        others = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
-        for t in others: t.cancel()
-        await asyncio.gather(*others, return_exceptions=True)
-    loop.run_until_complete(cleanup())
-    loop.close()
+    assert interrupted.is_set() and not th.is_alive()
+    return runner
+
+def test_keyboard_interrupt_recovery():
+    with _interrupted_runner(0.2) as r: assert r.run(asyncio.sleep(0.01, 'ok')) == 'ok'
 
 def test_ki_at_run_entry_no_orphan():
     """A KI surfacing at Handle._run entry must requeue, not drop, the handle.
@@ -162,31 +185,13 @@ def test_ki_at_run_entry_no_orphan():
     The dropped case orphans a task whose wakeup the handle carried: its waiter is already done, so cancel() cannot reach it and cleanup hangs forever. Ten rounds of injection against a fast sleep loop reproduced the drop within two rounds before the traceback-depth requeue rule; see kernmini meta/ROUGH.md rung 6.
     """
     for i in range(10):
-        loop = loopmini.new_event_loop()
-        result = {}
-        def target():
-            async def spin():
-                while True: await asyncio.sleep(0.001)
-            try: loop.run_until_complete(spin())
-            except BaseException as e: result['exc'] = e
-        th = threading.Thread(target=target)
-        th.start()
-        time.sleep(0.05)
-        assert ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(th.ident), ctypes.py_object(KeyboardInterrupt)) == 1
-        th.join(5)
-        assert not th.is_alive(), f'round {i}: injection lost'
-        async def cleanup():
-            others = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
-            for t in others: t.cancel()
-            await asyncio.gather(*others, return_exceptions=True)
+        runner = _interrupted_runner(0.05)
         done = threading.Event()
-        def do_cleanup():
-            loop.run_until_complete(cleanup())
+        def cleanup():
+            runner.close()
             done.set()
-        t2 = threading.Thread(target=do_cleanup, daemon=True)
-        t2.start()
+        threading.Thread(target=cleanup, daemon=True).start()
         assert done.wait(5), f'round {i}: cleanup hung (orphaned task)'
-        loop.close()
 
 def test_tls(tmp_path):
     import ssl, subprocess
@@ -330,7 +335,7 @@ def test_interrupt_torture_under_load():
         w = window[0]
         if w != last and time.perf_counter() < w - 0.005:
             last = w
-            assert ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(th.ident), ctypes.py_object(KeyboardInterrupt)) == 1
+            _interrupt(th)
             injections += 1
 
     before = list(counts)
