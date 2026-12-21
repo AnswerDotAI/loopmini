@@ -91,7 +91,7 @@ sys.modules["uvloop"] = uvloop
     assert anchor in src, 'aiohttp blockbuster fixture changed; adjust oracle_util.aiohttp_test_dir'
     patch = '''# loopmini does the same unlink-if-unchanged close as asyncio's unix loop
         for func in ("os.stat", "os.unlink"):
-            bb.functions[func].can_block_in("loopmini/loop.py", "_stop_serving")
+            bb.functions[func].can_block_in("loopmini/_loop.py", "_stop_serving")
         '''
     conftest.write_text(src.replace(anchor, patch + anchor))
     cfg = root/'setup.cfg'

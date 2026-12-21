@@ -20,14 +20,9 @@ async def spawn(loop, popen):
     raise cancelled
 
 class SubprocessTransport(base_subprocess.BaseSubprocessTransport):
-    def __init__(self, loop, protocol, args, shell, stdin, stdout, stderr, bufsize, proc, waiter=None, extra=None, **kwargs):
-        self._prepared_proc = proc
-        super().__init__(loop, protocol, args, shell, stdin, stdout, stderr, bufsize, waiter, extra, **kwargs)
+    def _start(self, proc, **kwargs):
+        self._proc = proc
         threading.Thread(target=self._reap, daemon=True).start()
-
-    def _start(self, **kwargs):
-        self._proc = self._prepared_proc
-        del self._prepared_proc
 
     def _reap(self):
         returncode = self._proc.wait()
