@@ -15,5 +15,5 @@ fn cross_thread_schedule_wakes_poll() {
     let events = reactor.poll(None).unwrap();
     reactor.process(&events);
     thread.join().unwrap();
-    assert_eq!(reactor.take_batch().into_iter().collect::<Vec<_>>(), vec!["ready"]);
+    assert_eq!((reactor.ready_count(), reactor.pop_ready()), (1, Some("ready")));
 }
