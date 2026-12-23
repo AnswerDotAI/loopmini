@@ -8,7 +8,7 @@ Kernmini's Rust engine (see kernmini `meta/ROUGH.md`, "Separate project idea: a 
 
 A key goal is that Rust crates and PyO3 wrappers share code: the same reactor must be drivable by a pure-Rust kernel (as kernmini's native crate will be). The implementation has two layers plus module registration:
 
-- `src/reactor.rs`: `Reactor<H>`, a PyO3-free, Tokio-free core generic over the handle type. It owns the ready queue, timer map, fd interest map (oneshot `polling` sources, re-armed on delivery), thread-safe `schedule_ts` + notify, and the turn phases: `next_timeout` / `poll` / `process` / `take_batch` / `requeue_front`. `poll` holds no locks. Rust consumers instantiate `Reactor<RustHandle>` without linking Python.
+- `src/reactor.rs`: `Reactor<H>`, a PyO3-free, Tokio-free core generic over the handle type. It owns the ready queue, timer map, fd interest map (oneshot `polling` sources, re-armed on delivery), thread-safe `schedule_ts` + notify, and the turn phases: `next_timeout` / `poll` / `process` / `ready_count` / `pop_ready` / `requeue_front`. `poll` holds no locks. Rust consumers instantiate `Reactor<RustHandle>` without linking Python.
 - `py/src/pyreactor.rs`: `PyReactor` in the unpublished `loopmini-py` crate. It provides the Python-facing pyclass, scheduling and readiness methods, and the canonical dispatch loop (`check_signals` each turn, `py.detach` around `poll`, EINTR retry, and the injected-exception requeue rule). Rust runtimes keep their futures on worker threads and wake the loop with its thread-safe scheduling path.
 - `src/lib.rs` exports the Rust core; `py/src/lib.rs` registers the Python module. `cargo develop` builds and installs the editable extension. Bare `cargo test` shares its ordinary library builds.
 

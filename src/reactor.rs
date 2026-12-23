@@ -137,11 +137,11 @@ impl<H: Clone> Reactor<H> {
         self.drain_tsq(ready);
     }
 
-    pub fn take_batch(&self) -> VecDeque<H> { std::mem::take(&mut self.inner.lock().unwrap().ready) }
+    /// How many handles this turn should run. Handles scheduled while they run wait for the next turn.
+    pub fn ready_count(&self) -> usize { self.inner.lock().unwrap().ready.len() }
 
-    /// Put back unrun handles (in their original order) after an aborted batch.
-    pub fn requeue_front(&self, items: impl DoubleEndedIterator<Item = H>) {
-        let mut inner = self.inner.lock().unwrap();
-        for h in items.rev() { inner.ready.push_front(h) }
-    }
+    pub fn pop_ready(&self) -> Option<H> { self.inner.lock().unwrap().ready.pop_front() }
+
+    /// Put back a popped handle that never ran.
+    pub fn requeue_front(&self, h: H) { self.inner.lock().unwrap().ready.push_front(h) }
 }

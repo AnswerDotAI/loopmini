@@ -34,23 +34,21 @@ impl PyReactor {
                 Ok(ev) => ev, Err(e) if e.kind() == std::io::ErrorKind::Interrupted => Events::new(), Err(e) => return Err(e.into())
             };
             self.core.process(&events);
-            let batch = self.core.take_batch();
-            let mut it = batch.into_iter();
-            while let Some(h) = it.next() {
-                // An injected async exception (e.g. KeyboardInterrupt) can surface at either
-                // Python call; only a handle whose _run began may be dropped without requeue.
+            for _ in 0..self.core.ready_count() {
+                let Some(h) = self.core.pop_ready() else { break };
+                // An injected async exception (e.g. KeyboardInterrupt) can surface at either Python call. Only a handle whose `_run` began may be dropped: losing a task wakeup orphans the task.
                 let cancelled = h.bind(py).getattr(intern!(py, "_cancelled")).and_then(|v| v.extract::<bool>());
-                match cancelled { Err(e) => { self.core.requeue_front(std::iter::once(h).chain(it)); return Err(e); } Ok(true) => continue, Ok(false) => {} }
-                if let Err(e) = h.bind(py).call_method0(intern!(py, "_run")) {
-                    // An injected exception surfacing at `_run`'s entry leaves a single-frame
-                    // traceback: the callback never ran, so requeue the handle - dropping it
-                    // would lose e.g. a task wakeup and orphan the task. A deeper traceback
-                    // means the callback began, so the handle is consumed (CPython semantics).
-                    let entry_only = e.traceback(py).map_or(true, |tb| tb.getattr("tb_next").ok().is_none_or(|n| n.is_none()));
-                    if entry_only { self.core.requeue_front(std::iter::once(h).chain(it)) }
-                    else { self.core.requeue_front(it) }
-                    return Err(e);
-                }
+                let (e, began) = match cancelled {
+                    Ok(true) => continue,
+                    Err(e) => (e, false),
+                    Ok(false) => match h.bind(py).call_method0(intern!(py, "_run")) {
+                        Ok(_) => continue,
+                        // A single-frame traceback means the exception surfaced at `_run`'s entry. A deeper one means the callback began (CPython semantics).
+                        Err(e) => { let began = e.traceback(py).is_some_and(|tb| tb.getattr("tb_next").is_ok_and(|n| !n.is_none())); (e, began) }
+                    },
+                };
+                if !began { self.core.requeue_front(h) }
+                return Err(e);
             }
         }
     }
