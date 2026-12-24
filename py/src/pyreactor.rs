@@ -1,6 +1,5 @@
 //! The Python-facing reactor: scheduling and readiness methods plus the canonical dispatch loop. The dispatch loop carries the injected-exception requeue rule, which must exist exactly once.
 use loopmini::reactor::Reactor as ReactorCore;
-use polling::Events;
 use pyo3::intern;
 use pyo3::prelude::*;
 use std::ops::ControlFlow;
@@ -30,9 +29,7 @@ impl PyReactor {
         loop {
             py.check_signals()?;
             let ControlFlow::Continue(timeout) = self.core.next_timeout() else { return Ok(()) };
-            let events = match py.detach(|| self.core.poll(timeout)) {
-                Ok(ev) => ev, Err(e) if e.kind() == std::io::ErrorKind::Interrupted => Events::new(), Err(e) => return Err(e.into())
-            };
+            let events = py.detach(|| self.core.poll(timeout))?;
             self.core.process(&events);
             for _ in 0..self.core.ready_count() {
                 let Some(h) = self.core.pop_ready() else { break };

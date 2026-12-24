@@ -6,9 +6,6 @@ default-members = [".", "py"]
 version = "0.3.1"
 edition = "2021"
 
-[workspace.dependencies]
-polling = "3"
-
 [package]
 name = "loopmini"
 version.workspace = true
@@ -23,7 +20,7 @@ test = false
 doctest = false
 
 [dependencies]
-polling.workspace = true
+polling = "3"
 
 [profile.test]
 inherits = "release"

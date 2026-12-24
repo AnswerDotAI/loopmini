@@ -1,27 +1,25 @@
 //! PyO3-free reactor core: ready queue, timer map, fd interest map, and poll phases, generic over the handle type so Rust and Python drivers share it.
 use polling::{Event, Events, Poller};
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::io;
 use std::ops::ControlFlow;
 use std::os::fd::BorrowedFd;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use std::{io, mem};
 
-struct FdEntry<H> { reader: Option<H>, writer: Option<H> }
-impl<H> Default for FdEntry<H> { fn default() -> Self { Self { reader: None, writer: None } } }
+/// The handles waiting to read and to write one fd.
+type Sides<H> = [Option<H>; 2];
+const READ: usize = 0;
+const WRITE: usize = 1;
 
-fn interest<H>(key: usize, e: &FdEntry<H>) -> Event {
-    match (e.reader.is_some(), e.writer.is_some()) {
-        (true, true) => Event::all(key), (true, false) => Event::readable(key), (false, true) => Event::writable(key), (false, false) => Event::none(key)
-    }
-}
+fn interest<H>(fd: usize, sides: &Sides<H>) -> Event { Event::new(fd, sides[READ].is_some(), sides[WRITE].is_some()) }
 
 fn borrowed(fd: usize) -> BorrowedFd<'static> { unsafe { BorrowedFd::borrow_raw(fd as i32) } }
 
 struct Inner<H> {
     ready: VecDeque<H>,
     timers: BTreeMap<(u64, u64), H>, // keyed on (deadline µs, submission seq): first entry is next due
-    fds: HashMap<usize, FdEntry<H>>, seq: u64, stop: bool,
+    fds: HashMap<usize, Sides<H>>, seq: u64, stop: bool,
 }
 
 pub struct Reactor<H> { inner: Mutex<Inner<H>>, tsq: Mutex<VecDeque<H>>, poller: Poller, start: Instant }
@@ -56,64 +54,49 @@ impl<H: Clone> Reactor<H> {
 
     pub fn timer_count(&self) -> usize { self.inner.lock().unwrap().timers.len() }
 
-    fn add_side(&self, fd: usize, h: H, write: bool) -> io::Result<()> {
-        let mut inner = self.inner.lock().unwrap();
-        let fresh = !inner.fds.contains_key(&fd);
-        let e = inner.fds.entry(fd).or_default();
-        if write { e.writer = Some(h) }
-        else { e.reader = Some(h) }
-        let ev = interest(fd, e);
-        if fresh { unsafe { self.poller.add(fd as i32, ev) } } else { self.poller.modify(borrowed(fd), ev) }
-    }
-
-    fn rm_side(&self, fd: usize, write: bool) -> io::Result<bool> {
-        let mut inner = self.inner.lock().unwrap();
-        let Some(e) = inner.fds.get_mut(&fd) else { return Ok(false) };
-        let had = if write { e.writer.take().is_some() } else { e.reader.take().is_some() };
-        let empty = e.reader.is_none() && e.writer.is_none();
-        let ev = interest(fd, e);
-        if empty {
-            inner.fds.remove(&fd);
-            let _ = self.poller.delete(borrowed(fd));
-        } else { self.poller.modify(borrowed(fd), ev)? }
+    /// Replace the handle on one side of `fd`, then tell the poller what the fd now waits for. Returns whether there was a handle.
+    fn set_side(&self, fd: usize, side: usize, h: Option<H>) -> io::Result<bool> {
+        let fds = &mut self.inner.lock().unwrap().fds;
+        let known = fds.contains_key(&fd);
+        let sides = fds.entry(fd).or_default();
+        let had = mem::replace(&mut sides[side], h).is_some();
+        let ev = interest(fd, sides);
+        if !ev.readable && !ev.writable {
+            fds.remove(&fd);
+            if known { let _ = self.poller.delete(borrowed(fd)); }
+        } else if known { self.poller.modify(borrowed(fd), ev)? }
+        else { unsafe { self.poller.add(fd as i32, ev)? } }
         Ok(had)
     }
 
-    pub fn add_reader(&self, fd: usize, h: H) -> io::Result<()> { self.add_side(fd, h, false) }
-    pub fn add_writer(&self, fd: usize, h: H) -> io::Result<()> { self.add_side(fd, h, true) }
-    pub fn remove_reader(&self, fd: usize) -> io::Result<bool> { self.rm_side(fd, false) }
-    pub fn remove_writer(&self, fd: usize) -> io::Result<bool> { self.rm_side(fd, true) }
+    pub fn add_reader(&self, fd: usize, h: H) -> io::Result<()> { self.set_side(fd, READ, Some(h)).map(drop) }
+    pub fn add_writer(&self, fd: usize, h: H) -> io::Result<()> { self.set_side(fd, WRITE, Some(h)).map(drop) }
+    pub fn remove_reader(&self, fd: usize) -> io::Result<bool> { self.set_side(fd, READ, None) }
+    pub fn remove_writer(&self, fd: usize) -> io::Result<bool> { self.set_side(fd, WRITE, None) }
 
     pub fn stop(&self) -> io::Result<()> { self.inner.lock().unwrap().stop = true; self.poller.notify() }
 
     pub fn close(&self) {
         let mut inner = self.inner.lock().unwrap();
-        let fds: Vec<usize> = inner.fds.drain().map(|(fd, _)| fd).collect();
-        for fd in fds { let _ = self.poller.delete(borrowed(fd)); }
+        for (fd, _) in inner.fds.drain() { let _ = self.poller.delete(borrowed(fd)); }
         inner.ready.clear();
         inner.timers.clear();
         self.tsq.lock().unwrap().clear();
     }
 
-    fn drain_tsq(&self, ready: &mut VecDeque<H>) { let mut q = self.tsq.lock().unwrap(); while let Some(h) = q.pop_front() { ready.push_back(h) } }
-
-    /// One turn's first phase: consume a pending stop, promote due timers and cross-thread handles, and say how long the driver may block in `poll`.
+    /// One turn's first phase: consume a pending stop, promote due timers, and say how long the driver may block in `poll`.
     pub fn next_timeout(&self) -> ControlFlow<(), Option<Duration>> {
         let mut inner = self.inner.lock().unwrap();
-        if inner.stop { inner.stop = false; return ControlFlow::Break(()); }
+        if mem::take(&mut inner.stop) { return ControlFlow::Break(()); }
         let Inner { ready, timers, .. } = &mut *inner;
-        self.drain_tsq(ready);
         let now = self.now_us();
-        while timers.first_key_value().is_some_and(|((when, _), _)| *when <= now) {
-            let (_, h) = timers.pop_first().unwrap();
-            ready.push_back(h);
-        }
+        while let Some(timer) = timers.first_entry().filter(|timer| timer.key().0 <= now) { ready.push_back(timer.remove()) }
         // Clamped like CPython's MAXIMUM_SELECT_TIMEOUT: a sleep(inf) timer saturates
         // to u64::MAX, and a pure-Rust consumer blocking in `poll` would hand that
         // timespec to kqueue, which rejects it with EINVAL
         const MAX_POLL_US: u64 = 86_400_000_000;
         ControlFlow::Continue(if !ready.is_empty() { Some(Duration::ZERO) }
-        else { timers.first_key_value().map(|((when, _), _)| Duration::from_micros((when - now + 1).min(MAX_POLL_US))) })
+        else { timers.keys().next().map(|(when, _)| Duration::from_micros((when - now + 1).min(MAX_POLL_US))) })
     }
 
     /// Blocking wait; holds no locks, so drivers may run it with the GIL released.
@@ -123,18 +106,18 @@ impl<H: Clone> Reactor<H> {
         Ok(events)
     }
 
-    /// Queue handles for fired fd events (re-arming the oneshot sources) and any cross-thread handles that arrived during `poll`.
+    /// Queue handles for fired fd events (re-arming the oneshot sources) and any cross-thread handles, each of which woke `poll`.
     pub fn process(&self, events: &Events) {
         let mut inner = self.inner.lock().unwrap();
         let Inner { ready, fds, .. } = &mut *inner;
         for ev in events.iter() {
-            if let Some(e) = fds.get(&ev.key) {
-                if ev.readable { if let Some(h) = &e.reader { ready.push_back(h.clone()) } }
-                if ev.writable { if let Some(h) = &e.writer { ready.push_back(h.clone()) } }
-                let _ = self.poller.modify(borrowed(ev.key), interest(ev.key, e));
+            if let Some(sides) = fds.get(&ev.key) {
+                if ev.readable { ready.extend(sides[READ].clone()) }
+                if ev.writable { ready.extend(sides[WRITE].clone()) }
+                let _ = self.poller.modify(borrowed(ev.key), interest(ev.key, sides));
             }
         }
-        self.drain_tsq(ready);
+        ready.append(&mut self.tsq.lock().unwrap());
     }
 
     /// How many handles this turn should run. Handles scheduled while they run wait for the next turn.

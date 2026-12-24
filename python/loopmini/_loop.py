@@ -13,6 +13,12 @@ def _fileno(fd): return fd if isinstance(fd, int) else fd.fileno()
 
 def _sighandler_noop(signum, frame): pass
 
+def _set_signal(sig, handler):
+    try: signal.signal(sig, handler)
+    except OSError as e:
+        if e.errno == errno.EINVAL: raise RuntimeError(f'sig {sig} cannot be caught') from None
+        raise
+
 def _timed_run(h, run):
     "Debug-mode dispatch: log callbacks exceeding `loop.slow_callback_duration`, like the standard loop"
     t0 = time.monotonic()
@@ -116,25 +122,16 @@ class Loop(base_events.BaseEventLoop):
             if h is not None and not h.cancelled(): self._r.schedule(h)
 
     def add_signal_handler(self, sig, callback, *args):
+        self._check_closed()
         self._check_callback(callback, 'add_signal_handler')
-        h = events.Handle(callback, args, self, None)
+        h = events.Handle(callback, args, self)
+        _set_signal(sig, _sighandler_noop)
         self._signal_handlers[sig] = h
-        try: signal.signal(sig, _sighandler_noop)
-        except OSError as e:
-            del self._signal_handlers[sig]
-            if e.errno == errno.EINVAL: raise RuntimeError(f'sig {sig} cannot be caught') from None
-            raise
-        except ValueError:
-            del self._signal_handlers[sig]
-            raise
 
     def remove_signal_handler(self, sig):
         if sig not in self._signal_handlers: return False
+        _set_signal(sig, signal.default_int_handler if sig == signal.SIGINT else signal.SIG_DFL)
         del self._signal_handlers[sig]
-        try: signal.signal(sig, signal.default_int_handler if sig == signal.SIGINT else signal.SIG_DFL)
-        except OSError as e:
-            if e.errno == errno.EINVAL: raise RuntimeError(f'sig {sig} cannot be caught') from None
-            raise
         return True
 
     def _teardown_signal_wakeup(self, old):
