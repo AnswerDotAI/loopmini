@@ -45,6 +45,11 @@ def test_scheduling_tasks_and_threads():
         threading.Thread(target=lambda: loop.call_soon_threadsafe(fut.set_result, 'ts')).start()
         assert await fut == 'ts'
         assert await asyncio.to_thread(threading.get_ident) != threading.get_ident()
+        resized = asyncio.Event()
+        loop.add_signal_handler(signal.SIGWINCH, resized.set)
+        with pytest.raises(ValueError): await asyncio.to_thread(loop.add_signal_handler, signal.SIGWINCH, resized.clear)
+        signal.raise_signal(signal.SIGWINCH)
+        await asyncio.wait_for(resized.wait(), 1)
         assert asyncio.current_task() is not None
     run(main())
 

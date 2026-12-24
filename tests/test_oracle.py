@@ -10,7 +10,9 @@ pytestmark = pytest.mark.oracle  # per-test timeout comes from the ini default (
 CPYTHON_MODULES = ['futures', 'tasks', 'timeouts', 'taskgroups', 'locks', 'queues', 'sock_lowlevel', 'server', 'streams', 'subprocess']
 
 # Tests asserting standard-loop internals loopmini deliberately lacks, with the reason
-CPYTHON_EXCLUDE = {'test_create_subprocess_fails_with_inactive_watcher'}  # child watchers: 3.13-deprecated, removed in 3.14
+CPYTHON_EXCLUDE = {'test_create_subprocess_fails_with_inactive_watcher',  # child watchers: 3.13-deprecated, removed in 3.14
+    'test_watcher_implementation', 'test_pid_not_reaped_before_exit_published',  # read the private `loop._watcher`
+    'test_send_signal_never_targets_reaped_pid'}  # loopmini reaps a child on its own thread, before the loop hears of the exit
 
 @pytest.mark.parametrize('module', CPYTHON_MODULES)
 def test_cpython_asyncio(module):
