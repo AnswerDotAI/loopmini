@@ -96,7 +96,7 @@ impl<H: Clone> Reactor<H> {
         // timespec to kqueue, which rejects it with EINVAL
         const MAX_POLL_US: u64 = 86_400_000_000;
         ControlFlow::Continue(if !ready.is_empty() { Some(Duration::ZERO) }
-        else { timers.keys().next().map(|(when, _)| Duration::from_micros((when - now + 1).min(MAX_POLL_US))) })
+        else { timers.keys().next().map(|(when, _)| Duration::from_micros((when - now).saturating_add(1).min(MAX_POLL_US))) })
     }
 
     /// Blocking wait; holds no locks, so drivers may run it with the GIL released.
