@@ -1,5 +1,5 @@
 "A nonblocking process spawn feeding asyncio's standard subprocess transport."
-import threading
+import subprocess, threading
 from asyncio import base_subprocess, CancelledError, shield, wait
 
 __all__ = ["SubprocessTransport", "spawn"]
@@ -7,9 +7,9 @@ __all__ = ["SubprocessTransport", "spawn"]
 def _discard(proc):
     with proc: proc.kill()
 
-async def spawn(loop, popen):
+async def spawn(loop, args, opts):
     "Start Popen in the executor and reap the child if cancelled before handoff."
-    pending = loop.run_in_executor(None, popen)
+    pending = loop.run_in_executor(None, lambda: subprocess.Popen(args, **opts))
     cancelled = None
     # A direct await would cancel the future, losing the handle to a child still being spawned.
     while not pending.done():

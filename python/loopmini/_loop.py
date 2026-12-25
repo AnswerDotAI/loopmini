@@ -1,5 +1,5 @@
 "An asyncio event loop whose reactor (fd readiness, timers, cross-thread wakeup) runs in Rust."
-import errno, functools, os, selectors, signal, socket, subprocess, sys, threading, time, weakref
+import errno, os, selectors, signal, socket, sys, threading, time, weakref
 from asyncio import base_events, events, selector_events, unix_events
 from ._core import Reactor
 from ._subproc import SubprocessTransport, spawn
@@ -195,7 +195,7 @@ class Loop(base_events.BaseEventLoop):
 
     async def _make_subprocess_transport(self, protocol, args, shell, stdin, stdout, stderr, bufsize, extra=None, **kwargs):
         opts = dict(shell=shell, stdin=stdin, stdout=stdout, stderr=stderr, bufsize=bufsize, **kwargs)
-        proc = await spawn(self, functools.partial(subprocess.Popen, args, **opts))
+        proc = await spawn(self, args, opts)
         waiter = self.create_future()
         transport = SubprocessTransport(self, protocol, args, proc=proc, waiter=waiter, extra=extra, **opts)
         try: await waiter
